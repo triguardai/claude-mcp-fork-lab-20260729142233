@@ -1,2 +1,3 @@
-# claude-mcp-fork-lab-20260729142233
-Temporary controlled Claude external-fork project-MCP test
+# Controlled Claude fork lab
+
+This branch intentionally has no project MCP configuration.
