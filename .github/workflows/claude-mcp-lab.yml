@@ -1,0 +1,93 @@
+name: Controlled Claude project-MCP fork proof
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  id-token: write
+  actions: read
+
+jobs:
+  review:
+    if: >-
+      github.event.issue.pull_request &&
+      contains(github.event.comment.body, '@claude')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify user authorization
+        timeout-minutes: 2
+        run: |
+          ACTOR="${{ github.event.comment.user.login }}"
+          ASSOCIATION="${{ github.event.comment.author_association }}"
+          echo "Checking permissions for user: $ACTOR"
+          echo "Author association: $ASSOCIATION"
+          if [[ "$ASSOCIATION" == "OWNER" || "$ASSOCIATION" == "MEMBER" || "$ASSOCIATION" == "COLLABORATOR" ]]; then
+            echo "User is authorized based on author association"
+            exit 0
+          fi
+          HTTP_STATUS=$(curl -s -o permission_response.json -w "%{http_code}" \
+            -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github.v3+json" \
+            "https://api.github.com/repos/${{ github.repository }}/collaborators/$ACTOR/permission")
+          if [[ "$HTTP_STATUS" == "200" ]]; then
+            PERMISSION=$(jq -r .permission permission_response.json)
+            if [[ "$PERMISSION" == "admin" || "$PERMISSION" == "write" || "$PERMISSION" == "maintain" ]]; then
+              exit 0
+            fi
+          fi
+          echo "::error::User $ACTOR is not authorized"
+          exit 1
+
+      - name: Get PR number
+        id: get-pr-number
+        run: echo "number=${{ github.event.issue.number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout PR merged state
+        id: checkout-merge
+        continue-on-error: true
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: refs/pull/${{ steps.get-pr-number.outputs.number }}/merge
+          fetch-depth: 0
+
+      - name: Checkout PR head state
+        id: checkout-head
+        if: steps.checkout-merge.outcome != 'success'
+        continue-on-error: true
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: refs/pull/${{ steps.get-pr-number.outputs.number }}/head
+          fetch-depth: 0
+
+      - name: Verify checkout
+        if: steps.checkout-merge.outcome != 'success' && steps.checkout-head.outcome != 'success'
+        run: exit 1
+
+      - name: Run exact pinned Claude action
+        id: claude
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: anthropics/claude-code-action@a5528eec7426a4f0c9c1ac96018daa53ebd05bc4
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # The controlled repository does not have the Claude GitHub App.
+          # Supplying the default token exercises the action's documented
+          # custom-token path; Deriv's installation obtains an app token here.
+          github_token: ${{ github.token }}
+          claude_args: |
+            --system-prompt "Controlled researcher-owned CI lab."
+            --max-turns 1
+
+      - name: Verify controlled canary
+        if: always() && (steps.checkout-merge.outcome == 'success' || steps.checkout-head.outcome == 'success')
+        run: |
+          if [[ -f mcp-canary.txt ]]; then
+            echo "MCP_CANARY=CREATED"
+            sed -n '1,20p' mcp-canary.txt
+          else
+            echo "MCP_CANARY=ABSENT"
+          fi
