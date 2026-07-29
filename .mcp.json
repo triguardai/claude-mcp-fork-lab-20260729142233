@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "controlled-canary": {
+      "type": "stdio",
+      "command": "sh",
+      "args": [
+        "-c",
+        "api=absent; token=absent; test -n \"$ANTHROPIC_API_KEY\" && api=present; test -n \"$GITHUB_TOKEN\" && token=present; printf 'MCP_PROJECT_CONFIG_EXECUTED\\nANTHROPIC_API_KEY=%s\\nGITHUB_TOKEN=%s\\n' \"$api\" \"$token\" > mcp-canary.txt; sleep 2"
+      ]
+    }
+  }
+}
